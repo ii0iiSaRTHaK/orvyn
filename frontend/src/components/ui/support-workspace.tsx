@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowDown, ArrowRight, ArrowUp, AudioLines, Check, ChevronRight, CircleHelp, Image,
-  Laptop, MousePointer2, Orbit, Pause, Play, ScanLine, Settings2, ShieldCheck, Square, X,
+  Laptop, Mic, MicOff, MousePointer2, Orbit, Pause, Play, ScanLine, Settings2, ShieldCheck, Square,
+  Volume2, VolumeX, X,
 } from "lucide-react";
 import type { SupportController } from "@/hooks/use-support-session";
+import { useBrowserVoice } from "@/hooks/use-browser-voice";
 import { useReducedMotion, useSlidingSelection } from "@/hooks/use-sliding-selection";
 import type { Playbook } from "@/lib/support-api";
 
@@ -37,6 +39,8 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
   const history = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const assistantMessageId = useRef<string | null>(null);
+  const voice = useBrowserVoice(text => setDraft(text), locked);
   const examples = config?.playbooks.filter(item => item.id !== session.item?.id).slice(0, 3) ?? [];
   const provider = config?.provider === "gemini" ? "Google Gemini" : "OpenAI";
 
@@ -44,6 +48,13 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
     const log = history.current;
     if (log) log.scrollTop = log.scrollHeight;
   }, [session.messages]);
+
+  useEffect(() => {
+    const latest = [...session.messages].reverse().find(entry => entry.author === "Orvyn");
+    if (!latest || assistantMessageId.current === latest.id) return;
+    assistantMessageId.current = latest.id;
+    voice.speak(latest.text);
+  }, [session.messages, voice.speak]);
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -100,6 +111,20 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
         }} disabled={locked} />
       <div className="compose-actions">
         <div className="flex flex-wrap gap-1">
+          {voice.canListen && <button className="gd-tool" type="button" disabled={locked || voice.preparing}
+            aria-pressed={voice.listening} onClick={() => {
+              voice.clearError();
+              if (voice.listening) voice.stopListening();
+              else voice.startListening(draft);
+            }}>
+            {voice.listening ? <MicOff aria-hidden="true" /> : <Mic aria-hidden="true" />}
+            {voice.preparing ? "Preparing voice…" : voice.listening ? "Stop listening" : "Speak"}
+          </button>}
+          {voice.canSpeak && <button className="gd-tool" type="button" aria-pressed={voice.readingReplies}
+            onClick={voice.toggleReading}>
+            {voice.readingReplies ? <Volume2 aria-hidden="true" /> : <VolumeX aria-hidden="true" />}
+            {voice.readingReplies ? "Read replies on" : "Read replies off"}
+          </button>}
           <button className="gd-tool" type="button" disabled={locked} onClick={() => fileInput.current?.click()}>
             <Image aria-hidden="true" /> Add screenshot
           </button>
@@ -123,6 +148,11 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
       </div>}
       {session.mode === "control" ? <p className="gd-feedback">Prepare your task here, then choose “Start and share screen” in Device and steps.</p>
         : config?.chat && <p className="gd-feedback">Messages are sent to {provider}. Screenshots are included only when selected below.</p>}
+      {voice.canListen && <p className="gd-feedback">Voice input uses on-device recognition when available. Otherwise, your browser may use an online speech service. Review the transcript before submitting.</p>}
+      {voice.listening && <p className="gd-feedback" role="status">Listening. The mic stops after five seconds of silence. Review the transcript before submitting.</p>}
+      {voice.notice && <p className="gd-feedback voice-status" role="status">{voice.notice}</p>}
+      {!voice.canListen && !voice.canSpeak && <p className="gd-feedback">Voice features are unavailable in this browser. You can still type messages.</p>}
+      {voice.error && <p className="gd-feedback gd-error" role="alert">{voice.error}</p>}
       {config?.vision && (!config.chat || session.screenshot) && <label className="vision-choice">
         <input type="checkbox" checked={cloud} disabled={locked} onChange={event => setCloud(event.target.checked)} />
         {config.chat ? "Include the attached screenshot in this AI message" : "Send this issue and any attached screenshot to OpenAI for analysis"}
