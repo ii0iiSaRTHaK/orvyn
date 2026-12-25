@@ -5,6 +5,7 @@ import {
 } from "@/lib/support-api";
 import { captureScreen, readScreenshot, type Screenshot } from "@/lib/screenshot";
 import { useComputerControl } from "@/hooks/use-computer-control";
+import type { CheckResult, SavedCase, StepCheck } from "@/lib/cases";
 
 export interface Message {
   id: string;
@@ -32,6 +33,8 @@ interface Session {
   screenshot: Screenshot | null;
   messages: Message[];
   activity: Activity[];
+  verifying: boolean;
+  checks: StepCheck[];
 }
 
 const greeting = "What’s happening on your PC? Describe the issue or choose a playbook.";
@@ -43,6 +46,7 @@ const activity = (text: string, type: Activity["type"]): Activity =>
 function newSession(item: Playbook | null, device: Device = "demo"): Session {
   return {
     id: crypto.randomUUID(), item, mode: "guide", device, step: 0, outcome: null, approval: null, screenshot: null,
+    verifying: false, checks: [],
     messages: item
       ? [message("You", item.prompt), message("Orvyn", item.diagnosis, "Local playbook")]
       : [message("Orvyn", greeting)],
@@ -129,7 +133,7 @@ export function useSupportSession() {
     const event = activity(`Switched to ${device === "demo" ? "the demo device" : "this Windows PC"}`, "session");
     setError("");
     setSession(previous => ({
-      ...previous, device, step: 0, outcome: null, screenshot: null, activity: [...previous.activity, event],
+      ...previous, device, step: 0, outcome: null, screenshot: null, verifying: false, checks: [], activity: [...previous.activity, event],
     }));
   }
 
@@ -137,8 +141,29 @@ export function useSupportSession() {
     if (!session.item || locked) return;
     const step = session.item.steps[session.step];
     if (!step) return;
-    const event = activity(`Completed the “${step.title}” step`, "step");
-    setSession(previous => ({ ...previous, step: previous.step + 1, activity: [...previous.activity, event] }));
+    setSession(previous => ({ ...previous, verifying: true }));
+  }
+
+  function verify(result: CheckResult) {
+    if (!session.item || !session.verifying || locked) return;
+    const step = session.item.steps[session.step];
+    if (!step) return;
+    const check: StepCheck = { step: session.step, result, time: new Date().toISOString() };
+    const event = activity(`“${step.title}” · ${result} (reported by you)`, "step");
+    setSession(previous => ({ ...previous, verifying: false, step: previous.step + 1,
+      outcome: result === "resolved" ? true : null, checks: [...previous.checks, check],
+      activity: [...previous.activity, event] }));
+  }
+
+  function restore(saved: SavedCase) {
+    if (!config || locked || running.current) return;
+    const item = config.playbooks.find(entry => entry.id === saved.playbook);
+    if (!item) { setError("This playbook is no longer available."); return; }
+    const step = Math.min(saved.step, item.steps.length);
+    setSession({ ...newSession(item, session.device), id: saved.id, step, outcome: saved.outcome,
+      checks: saved.checks.filter(check => check.step < item.steps.length),
+      activity: [activity(`Resumed saved ${item.category} case`, "session")] });
+    setError("");
   }
 
   function finish(resolved: boolean) {
@@ -156,7 +181,7 @@ export function useSupportSession() {
   function restart() {
     if (locked) return;
     const event = activity("Guide restarted", "session");
-    setSession(previous => ({ ...previous, step: 0, mode: "guide", outcome: null, activity: [...previous.activity, event] }));
+    setSession(previous => ({ ...previous, step: 0, mode: "guide", outcome: null, verifying: false, checks: [], activity: [...previous.activity, event] }));
   }
 
   async function diagnose(text: string, cloud: boolean) {
@@ -201,6 +226,7 @@ export function useSupportSession() {
         if (result.control_task) reply.controlTask = result.control_task;
         setSession(previous => ({
           ...previous, item, step: item?.id === previous.item?.id ? previous.step : 0, outcome: null,
+          ...(item?.id === previous.item?.id ? {} : { checks: [], verifying: false }),
           messages: [...previous.messages, reply],
         }));
         return;
@@ -214,7 +240,7 @@ export function useSupportSession() {
         result.source === "vision" ? "Vision-assisted" : "Local playbook");
       const event = item ? activity(`Matched the ${item.category} playbook`, "match") : null;
       setSession(previous => ({
-        ...previous, item, step: 0, outcome: null, messages: [...previous.messages, reply],
+        ...previous, item, step: 0, outcome: null, checks: [], verifying: false, messages: [...previous.messages, reply],
         activity: event ? [...previous.activity, event] : previous.activity,
       }));
     });
@@ -283,6 +309,13 @@ export function useSupportSession() {
     setSession(previous => ({ ...previous, screenshot: null }));
   }
 
+  function attachObserved(shot: Screenshot) {
+    if (locked || !shot || typeof shot.name !== "string" || typeof shot.data !== "string" ||
+      !shot.data.startsWith("data:image/jpeg;base64,") || shot.data.length > 2_000_000) return false;
+    setSession(previous => ({ ...previous, screenshot: shot }));
+    return true;
+  }
+
   async function connect(code: string) {
     if (locked) return false;
     return run("Connecting to this PC…", async () => {
@@ -303,8 +336,8 @@ export function useSupportSession() {
   }
 
   return {
-    config, session, computer, locked, operation, error, startupError, load, setMode, prepareControlTask, setDevice, advance,
-    finish, restart, diagnose, propose, decide, attach, capture, removeScreenshot, connect, disconnect,
+    config, session, computer, locked, operation, error, startupError, load, restore, setMode, prepareControlTask, setDevice, advance, verify,
+    finish, restart, diagnose, propose, decide, attach, capture, attachObserved, removeScreenshot, connect, disconnect,
   };
 }
 

@@ -59,7 +59,7 @@ async function withHostedChat(config: Config, signal?: AbortSignal): Promise<Con
   const response = await fetch("/api/chat", { signal, cache: "no-store" });
   if (!response.ok) throw new Error("Couldn’t connect to AI chat. Reload Orvyn to try again.");
   const status: { enabled: boolean; provider: Config["provider"] } = await response.json();
-  return { ...config, chat: true, chatReady: status.enabled, provider: status.provider, vision: true };
+  return { ...config, chat: status.enabled, chatReady: status.enabled, provider: status.provider, vision: status.enabled };
 }
 
 export async function sendChat(token: string, messages: ChatMessage[], image?: string, context?: WorkspaceContext): Promise<ChatReply> {

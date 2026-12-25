@@ -18,14 +18,5 @@
         }
       ]
     }
-  ],
-  "functions": {
-    "api/*.py": {
-      "maxDuration": 60,
-      "includeFiles": "{llm.py,speech.py,playbooks.json,control_planner.py,control_contract.py}"
-    }
-  },
-  "outputDirectory": "public",
-  "buildCommand": "",
-  "installCommand": ""
+  ]
 }

@@ -7,14 +7,15 @@ import type { SupportController } from "@/hooks/use-support-session";
 import { useReducedMotion, useSlidingSelection } from "@/hooks/use-sliding-selection";
 import { useVoice } from "@/hooks/use-voice";
 import type { Playbook } from "@/lib/support-api";
+import { DeviceInsights } from "@/components/ui/device-insights";
 
-export function SupportWorkspace({ controller }: { controller: SupportController }) {
+export function SupportWorkspace({ controller, active }: { controller: SupportController; active: boolean }) {
   const preview = useRef<HTMLElement>(null);
   const reduced = useReducedMotion();
   const { session } = controller;
 
   return <div className="support-grid">
-    <Conversation controller={controller} viewSteps={() => {
+    <Conversation controller={controller} active={active} viewSteps={() => {
       preview.current?.scrollIntoView({ block: "start", behavior: reduced ? "instant" : "smooth" });
       preview.current?.focus({ preventScroll: true });
     }} />
@@ -27,11 +28,12 @@ export function SupportWorkspace({ controller }: { controller: SupportController
       </header>
       <DevicePreview controller={controller} />
       <Guide controller={controller} />
+      <DeviceInsights controller={controller} />
     </section>
   </div>;
 }
 
-function Conversation({ controller, viewSteps }: { controller: SupportController; viewSteps: () => void }) {
+function Conversation({ controller, viewSteps, active }: { controller: SupportController; viewSteps: () => void; active: boolean }) {
   const { session, config, locked, operation, error } = controller;
   const [draft, setDraft] = useState("");
   const [cloud, setCloud] = useState(false);
@@ -40,9 +42,17 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
   const input = useRef<HTMLTextAreaElement>(null);
   const submitting = useRef(false);
   const [draftError, setDraftError] = useState("");
+  const [live, setLive] = useState(false);
+  const liveRef = useRef(false);
+  const waitingFor = useRef<string | null>(null);
+  const [waiting, setWaiting] = useState(false);
   const limit = config?.chat ? 4000 : 600;
   const examples = config?.playbooks.filter(item => item.id !== session.item?.id).slice(0, 3) ?? [];
   const voice = useVoice(config, session.messages, text => {
+    if (liveRef.current) {
+      waitingFor.current = session.messages.at(-1)?.id ?? "";
+      setWaiting(true);
+    }
     const combined = [draft.trim(), text].filter(Boolean).join(" ");
     setDraft(combined.slice(0, limit));
     if (combined.length > limit) {
@@ -50,7 +60,35 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
       return;
     }
     void submit(combined);
-  });
+  }, live);
+
+  const { speak, startListening, stop, unlockAudio } = voice;
+  function endLive() {
+    liveRef.current = false; waitingFor.current = null;
+    setLive(false); setWaiting(false); void stop();
+  }
+  useEffect(() => {
+    if (!active && liveRef.current) {
+      liveRef.current = false; waitingFor.current = null;
+      setLive(false); setWaiting(false); void stop();
+    }
+  }, [active, stop]);
+  useEffect(() => {
+    if (!liveRef.current || !waiting || locked) return;
+    const reply = session.messages.at(-1);
+    if (!reply || reply.author !== "Orvyn" || reply.id === waitingFor.current) return;
+    waitingFor.current = null; setWaiting(false);
+    void speak(reply.id, reply.text).then(ok => {
+      if (!liveRef.current) return;
+      if (ok) void startListening();
+      else { liveRef.current = false; setLive(false); }
+    });
+  }, [session.messages, waiting, locked, speak, startListening]);
+  useEffect(() => {
+    if (voice.error && liveRef.current) {
+      liveRef.current = false; waitingFor.current = null; setLive(false); setWaiting(false);
+    }
+  }, [voice.error]);
 
   useEffect(() => {
     const log = history.current;
@@ -64,6 +102,7 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
     try {
       await voice.stop();
       const submitted = await controller.diagnose(text, cloud);
+      if (!submitted && liveRef.current) endLive();
       if (submitted) { setDraft(""); setCloud(false); }
       if (submitted && session.mode === "control") viewSteps();
       requestAnimationFrame(() => input.current?.focus());
@@ -80,6 +119,7 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
       <h2 id="conversation-heading"><AudioLines aria-hidden="true" /> Conversation</h2>
       <span className="gd-status engine"><i aria-hidden="true" /> {config?.chat
         ? config.chatReady ? "AI assistant" : "AI setup needed"
+        : config?.chatReady === false ? "Local playbooks · AI setup needed"
         : config?.vision ? "Vision available" : "Local playbooks"}</span>
       {(session.item || session.mode === "control") && <button className="gd-secondary jump-steps" type="button" onClick={viewSteps}>{session.mode === "control" ? "View controls" : "View steps"} <ArrowDown aria-hidden="true" /></button>}
     </header>
@@ -127,7 +167,7 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
         }} disabled={locked || voice.listening} />
       <div className="voice-controls" aria-label="Voice controls">
         <button className="gd-tool voice-record" type="button" aria-pressed={voice.listening}
-          disabled={!voice.inputSupported || (locked && !voice.listening)}
+          disabled={live || !voice.inputSupported || (locked && !voice.listening)}
           aria-describedby="voice-hint"
           onClick={() => {
             setDraftError("");
@@ -142,13 +182,19 @@ function Conversation({ controller, viewSteps }: { controller: SupportController
             : voice.hearingSpeech ? "Hearing you…" : `${voice.secondsLeft}s of silence`}
         </span>}
         <button className="gd-tool voice-replies" type="button" role="switch" aria-checked={voice.readReplies}
-          disabled={!voice.outputSupported} onClick={voice.toggleReadReplies}>
+          disabled={live || !voice.outputSupported} onClick={voice.toggleReadReplies}>
           <Volume2 aria-hidden="true" /> Spoken replies
           <span className="voice-switch-state">{voice.readReplies ? "On" : "Off"}</span>
         </button>
+        <button className="gd-tool" type="button" aria-pressed={live} disabled={!voice.inputSupported || !voice.outputSupported || (locked && !live)}
+          onClick={() => {
+            if (liveRef.current) { endLive(); return; }
+            liveRef.current = true; setLive(true); unlockAudio(); void startListening();
+          }}>{live ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}{live ? "End live voice" : "Live voice"}</button>
       </div>
       <p className="gd-feedback voice-hint" id="voice-hint" role="status">
-        {!voice.inputSupported ? "Voice input works in Chrome, Edge, and Orvyn Desktop."
+        {live ? "Live voice is on. Replies play between turns. End live voice to stop."
+          : !voice.inputSupported ? "Voice input works in Chrome, Edge, and Orvyn Desktop."
           : voice.listening ? voice.interim || "Listening. Pause for 3 seconds to send automatically."
           : "Speak, then pause for 3 seconds to send automatically."}
       </p>
@@ -249,7 +295,7 @@ function DemoMonitor({ item, step, interactive, advance }: {
 
 function Guide({ controller }: { controller: SupportController }) {
   const { session, locked, operation } = controller;
-  const { item, step, approval, device, mode, outcome } = session;
+  const { item, step, approval, device, mode, outcome, verifying } = session;
   const entry = item?.steps[step];
   const control = mode === "control" && step === 0;
   const { track, marker } = useSlidingSelection<HTMLDivElement>(mode, '[aria-pressed="true"]');
@@ -275,7 +321,7 @@ function Guide({ controller }: { controller: SupportController }) {
           <button className="gd-secondary" type="button" disabled={!!operation} onClick={() => void controller.decide(false)}>Deny</button>
         </div>
       </div>}
-      {item && !approval && entry && <>
+      {item && !approval && entry && outcome === null && <>
         <div className="guide-progress"><span>Step {step + 1} of {item.steps.length}</span>
           <div className="meter" aria-hidden="true">{item.steps.map((part, index) =>
             <i key={part.title} data-complete={index < step} data-current={index === step} />)}</div>
@@ -284,13 +330,21 @@ function Guide({ controller }: { controller: SupportController }) {
           <h3>{entry.title}</h3>
           <p>{control ? "Review the request before Orvyn opens Settings." : entry.instruction}</p>
         </div>
-        <button className="gd-primary" type="button" disabled={locked}
+        {!verifying || control ? <button className="gd-primary" type="button" disabled={locked}
           onClick={control ? () => void controller.propose() : controller.advance}>
-          {control ? "Request action" : step + 1 === item.steps.length ? "Finish guide" : "Next step"} <ArrowRight aria-hidden="true" />
-        </button>
+          {control ? "Request action" : "Check this step"} <ArrowRight aria-hidden="true" />
+        </button> : <div className="step-check">
+          <p><strong>What happened after this step?</strong></p>
+          <div className="flex flex-wrap gap-2">
+            <button className="gd-primary" type="button" onClick={() => controller.verify("resolved")}>Resolved</button>
+            <button className="gd-secondary" type="button" onClick={() => controller.verify("improved")}>Improved</button>
+            <button className="gd-secondary" type="button" onClick={() => controller.verify("unchanged")}>No change</button>
+          </div>
+          <p className="target-note">If the issue remains, continue to the next step.</p>
+        </div>}
         {control && <span className="target-note">{device === "demo" ? "Demo device" : "This Windows PC"}</span>}
       </>}
-      {item && !approval && !entry && <>
+      {item && !approval && (!entry || outcome !== null) && <>
         <h3>{outcome === null ? "Did the fix work?" : outcome ? "Issue resolved" : "Issue still open"}</h3>
         <div className="mt-3 flex flex-wrap gap-2">
           {outcome === null ? <>

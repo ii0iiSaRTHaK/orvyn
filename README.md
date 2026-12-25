@@ -99,7 +99,19 @@ Messages are sent to the configured provider when you use AI chat. An attached s
 
 The endpoint has input limits, timeouts, same-origin browser checks, and best-effort burst/concurrency limits per running instance. These are not authentication or a global spending cap; use Vercel Firewall limits and provider project quotas/budgets for a wider public launch. There is no database or persistent chat history.
 
+## Troubleshooting workspace
+
+The workspace dock moves with scroll direction and remains available for keyboard navigation. Guide steps ask whether the issue was resolved, improved, or unchanged. Open Activity to save a case in the current browser or download a text report. Saved cases include guide progress and an optional before note. Screenshots and conversations are excluded.
+
+Device observations show recent Windows application errors, audio endpoint status, connected displays, and matching visible guide controls. Connect the Windows companion for live observations. Display images can be attached individually from the display list. The guide target lookup waits five seconds so you can focus the relevant Windows window. Demo observations are labeled as examples.
+
+Live voice alternates listening and spoken replies using the existing speech services. Choose End live voice to stop. Microphone support depends on the browser or desktop app, and spoken replies require Sarvam configuration. Live voice is turn-based.
+
+Run the hosted workspace browser checks against a local hosted build with `ORVYN_TEST_URL` set to its origin. The checks use Chrome and can be run with `node frontend/tests/workspace.browser.mjs`.
+
 ## Deploy the hosted workspace
+
+For optional Gemini supervised tuning and deployment to the existing hosted workspace, see [the tuning guide](tuning/README.md). The default Gemini integration remains available without a tuned endpoint.
 
 For a Git-based Vercel deployment, set the project's Root Directory to `hosted`. This directory includes the prebuilt website, Python API functions, and Windows companion download. Set your provider key in the Vercel project's environment variables as described above.
 

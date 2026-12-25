@@ -15,7 +15,7 @@ FRONTEND = ROOT / "frontend"
 HOSTED = ROOT / "hosted"
 SHARED = ("llm.py", "speech.py", "control_contract.py", "control_planner.py", "playbooks.json")
 COMPANION = (
-    *SHARED, "orvyn.py", "control_runner.py", "desktop.py", "windows_input.py",
+    *SHARED, "orvyn.py", "control_runner.py", "desktop.py", "windows_input.py", "pc_observations.py",
     "control-requirements.txt", "Connect Orvyn.cmd", "Launch Orvyn.cmd", "Setup Orvyn Control.cmd",
     "FRONTEND-NOTICES.txt", "NOTICE-ORVYN.txt", "README.md",
 )
@@ -61,6 +61,7 @@ def publish_web(local, online):
         shutil.copy2(ROOT / name, online / name)
     for name in SHARED:
         shutil.copy2(ROOT / name, HOSTED / name)
+    shutil.copy2(ROOT / "app.py", HOSTED / "app.py")
     for path in (ROOT / "api").glob("*.py"):
         shutil.copy2(path, HOSTED / "api" / path.name)
     replace_generated_files(local, ROOT / "static")

@@ -1,4 +1,4 @@
-"""Server-only Gemini / OpenAI chat backend (Python standard library)."""
+"""Server-side Gemini, Vertex AI and OpenAI backend."""
 
 import base64
 import binascii
@@ -32,7 +32,10 @@ def gemini_api_key():
                  if os.environ.get(name, "").strip()), "")
 
 
-def configuration():
+def configuration(*, use_vertex=True):
+    if use_vertex and os.environ.get("ORVYN_AI_PROVIDER", "").strip().lower() == "vertex":
+        endpoint = os.environ.get("ORVYN_VERTEX_ENDPOINT", "").strip()
+        return {"enabled": bool(endpoint), "provider": "gemini", "backend": "vertex", "model": "vertex-tuned"}
     gemini_key = gemini_api_key()
     openai_key = os.environ.get("ORVYN_OPENAI_KEY", "").strip()
     # A Gemini key takes precedence. Never silently switch providers on an error.
@@ -43,20 +46,77 @@ def configuration():
             "provider": provider, "model": model}
 
 
+def gemini_contents(inputs):
+    contents = []
+    for item in inputs:
+        text = item["content"]
+        if isinstance(text, str):
+            parts = [{"text": text}]
+        else:
+            parts = [{"text": text[0]["text"]}, {"inlineData": {
+                "mimeType": "image/jpeg", "data": text[1]["image_url"].split(",", 1)[1]}}]
+        contents.append({"role": "model" if item["role"] == "assistant" else "user", "parts": parts})
+    return contents
+
+
+def vertex_payload(inputs, instructions, schema):
+    return {"systemInstruction": {"parts": [{"text": instructions}]},
+            "contents": gemini_contents(inputs),
+            "generationConfig": {"responseMimeType": "application/json", "responseJsonSchema": schema,
+                                 "maxOutputTokens": 4096, "thinkingConfig": {"thinkingBudget": 0}}}
+
+
+def vertex_generate(inputs, instructions, schema):
+    endpoint = os.environ.get("ORVYN_VERTEX_ENDPOINT", "").strip()
+    match = re.fullmatch(r"projects/([a-zA-Z0-9-]+)/locations/([a-z0-9-]+)/endpoints/([a-zA-Z0-9_-]+)", endpoint)
+    if not match:
+        raise ChatError(503, "The Vertex model endpoint is not configured correctly.")
+    location = match.group(2)
+    if location in ("us", "eu"):
+        host = f"aiplatform.{location}.rep.googleapis.com"
+    elif location == "global":
+        host = "aiplatform.googleapis.com"
+    else:
+        host = f"{location}-aiplatform.googleapis.com"
+    try:
+        import google.auth
+        from google.auth.transport.requests import AuthorizedSession
+        from google.auth.exceptions import GoogleAuthError
+        from requests.exceptions import RequestException
+    except ImportError as exc:
+        raise ChatError(503, "Vertex dependencies are not installed.") from exc
+    try:
+        scopes = ["https://www.googleapis.com/auth/cloud-platform"]
+        credentials_json = os.environ.get("ORVYN_VERTEX_CREDENTIALS_JSON", "").strip()
+        if credentials_json:
+            credentials, _ = google.auth.load_credentials_from_dict(json.loads(credentials_json), scopes=scopes)
+        else:
+            credentials, _ = google.auth.default(scopes=scopes)
+        with AuthorizedSession(credentials) as session:
+            response = session.post(f"https://{host}/v1/{endpoint}:generateContent",
+                                    json=vertex_payload(inputs, instructions, schema), timeout=50)
+            if response.status_code == 429:
+                raise ChatError(429, "Vertex AI quota was reached. Try again later.")
+            if response.status_code in (400, 401, 403, 404):
+                raise ChatError(503, "Vertex AI could not use the configured model endpoint.")
+            if not response.ok:
+                raise ChatError(502, "Vertex AI is temporarily unavailable.")
+            try:
+                return response.json()
+            except ValueError as exc:
+                raise ChatError(502, "Vertex AI returned an unreadable response.") from exc
+    except (GoogleAuthError, ValueError, TypeError, KeyError) as exc:
+        raise ChatError(503, "Vertex AI configuration is unavailable.") from exc
+    except RequestException as exc:
+        raise ChatError(504, "Vertex AI did not respond in time.") from exc
+
+
 def provider_request(inputs, instructions, schema, config):
     if config["provider"] == "gemini":
         model = config["model"]
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,120}", model):
             raise ChatError(503, "Set ORVYN_GEMINI_MODEL to a Gemini model ID, such as " + GEMINI_MODEL + ".")
-        contents = []
-        for item in inputs:
-            text = item["content"]
-            if isinstance(text, str):
-                parts = [{"text": text}]
-            else:
-                parts = [{"text": text[0]["text"]}, {"inlineData": {
-                    "mimeType": "image/jpeg", "data": text[1]["image_url"].split(",", 1)[1]}}]
-            contents.append({"role": "model" if item["role"] == "assistant" else "user", "parts": parts})
+        contents = gemini_contents(inputs)
         generation = {"responseMimeType": "application/json", "responseJsonSchema": schema,
                       "maxOutputTokens": 4096}
         if model.startswith("gemini-3"):
@@ -133,10 +193,20 @@ def model_input(body):
     return cleaned
 
 
-def generate(inputs, instructions, schema):
-    config = configuration()
+def generate(inputs, instructions, schema, *, use_vertex=True):
+    # The bundled tuned dataset covers text chat. Keep image requests on the
+    # existing provider until a multimodal model has been evaluated.
+    has_image = any(not isinstance(item["content"], str) for item in inputs)
+    config = configuration(use_vertex=use_vertex and not has_image)
     if not config["enabled"]:
-        raise ChatError(503, "Configure the AI key in Vercel before starting computer control.")
+        raise ChatError(503, "Configure a baseline AI provider for screenshot and Control Mode requests."
+                        if has_image or not use_vertex else "Configure the AI provider before continuing.")
+    if config.get("backend") == "vertex":
+        result = vertex_generate(inputs, instructions, schema)
+        try:
+            return provider_answer(result, "gemini")
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise ChatError(502, "The Vertex AI response was incomplete. Please try again.") from exc
     request = provider_request(inputs, instructions, schema, config)
     try:
         with urlopen(request, timeout=50) as response:
@@ -198,7 +268,7 @@ def chat(body):
     context = workspace_context(body)
     config = configuration()
     if not config["enabled"]:
-        raise ChatError(503, "AI chat needs setup. Add GEMINI_API_KEY in Vercel's Production environment variables, then redeploy Orvyn.")
+        raise ChatError(503, "AI chat needs setup. Configure the selected AI provider on the server, then redeploy Orvyn.")
     catalog = "; ".join(f'{item["id"]}: {item["source_summary"]}' for item in CATALOG)
     instructions = (
         "You are Orvyn, a helpful Windows troubleshooting assistant. Answer the user's actual issue, "
