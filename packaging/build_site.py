@@ -61,6 +61,7 @@ def publish_web(local, online):
         shutil.copy2(ROOT / name, online / name)
     for name in SHARED:
         shutil.copy2(ROOT / name, HOSTED / name)
+    shutil.copy2(ROOT / "app.py", HOSTED / "app.py")
     for path in (ROOT / "api").glob("*.py"):
         shutil.copy2(path, HOSTED / "api" / path.name)
     replace_generated_files(local, ROOT / "static")

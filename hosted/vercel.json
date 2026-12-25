@@ -20,11 +20,10 @@
     }
   ],
   "functions": {
-    "api/*.py": {
+    "app.py": {
       "maxDuration": 60,
-      "includeFiles": "{llm.py,speech.py,playbooks.json,control_planner.py,control_contract.py}"
+      "includeFiles": "{llm.py,speech.py,playbooks.json,control_planner.py,control_contract.py,public/**}"
     }
   },
-  "outputDirectory": "public",
   "buildCommand": ""
 }
