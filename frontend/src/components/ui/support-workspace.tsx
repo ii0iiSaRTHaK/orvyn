@@ -119,6 +119,7 @@ function Conversation({ controller, viewSteps, active }: { controller: SupportCo
       <h2 id="conversation-heading"><AudioLines aria-hidden="true" /> Conversation</h2>
       <span className="gd-status engine"><i aria-hidden="true" /> {config?.chat
         ? config.chatReady ? "AI assistant" : "AI setup needed"
+        : config?.chatReady === false ? "Local playbooks · AI setup needed"
         : config?.vision ? "Vision available" : "Local playbooks"}</span>
       {(session.item || session.mode === "control") && <button className="gd-secondary jump-steps" type="button" onClick={viewSteps}>{session.mode === "control" ? "View controls" : "View steps"} <ArrowDown aria-hidden="true" /></button>}
     </header>

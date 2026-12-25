@@ -40,6 +40,12 @@ try {
     await page.reload();
     await page.getByRole("button", { name: "Resume" }).click();
     await page.getByText("Issue resolved", { exact: true }).waitFor();
+    if (!(await (await page.request.get(origin + "/api/chat")).json()).enabled) {
+      await page.getByRole("button", { name: "New session" }).click();
+      await page.getByLabel("Describe the issue").fill("My speakers have no sound");
+      await page.getByRole("button", { name: "Get help" }).click();
+      await page.getByText("Open the Sound page", { exact: true }).waitFor();
+    }
     assert.deepEqual(errors, []);
     await context.close();
     console.log(`PASS ${viewport.width}×${viewport.height}`);
