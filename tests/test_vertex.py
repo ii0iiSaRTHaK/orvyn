@@ -1,6 +1,7 @@
 """Offline tests for tuned Guide Mode and the existing multimodal route."""
 
 import importlib.util
+from http.server import BaseHTTPRequestHandler
 import json
 import os
 from pathlib import Path
@@ -102,9 +103,18 @@ class DatasetTests(unittest.TestCase):
         self.assertEqual(len(prompts), len(set(prompts)))
 
     def test_hosted_copies_match_source(self):
-        for name in ("llm.py", "control_planner.py"):
+        for name in ("llm.py", "control_planner.py", "api/chat.py", "api/control.py", "api/speech.py"):
             self.assertEqual((ROOT / name).read_text(encoding="utf-8"),
                              (ROOT / "hosted" / name).read_text(encoding="utf-8"))
+
+    def test_vercel_entrypoints_are_direct_http_handlers(self):
+        for name in ("chat", "control", "speech"):
+            spec = importlib.util.spec_from_file_location(f"vercel_{name}", ROOT / "api" / f"{name}.py")
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+            self.assertEqual(module.handler.__bases__, (BaseHTTPRequestHandler,))
+            for method in ("do_GET", "do_POST", "reply", "process"):
+                self.assertTrue(callable(getattr(module.handler, method)))
 
 
 if __name__ == "__main__":
