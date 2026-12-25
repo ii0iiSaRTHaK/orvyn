@@ -17,7 +17,7 @@ function savedReadReplies() {
   try { return localStorage.getItem("orvyn-read-replies") === "true"; } catch { return false; }
 }
 
-export function useVoice(config: Config | null, messages: Message[], onTranscript: (text: string) => void) {
+export function useVoice(config: Config | null, messages: Message[], onTranscript: (text: string) => void, live = false) {
   const native = !!config?.nativeVoice && import.meta.env.VITE_ORVYN_DEMO !== "1";
   const inputSupported = native || (!!recognitionConstructor() && window.isSecureContext);
   const outputSupported = "AudioContext" in window;
@@ -272,21 +272,22 @@ export function useVoice(config: Config | null, messages: Message[], onTranscrip
         source.disconnect();
         if (audioSource.current === source) audioSource.current = null;
       }
-      if (current()) { setSpeakingId(null); audioRequest.current = null; }
+      if (current()) { setSpeakingId(null); audioRequest.current = null; return true; }
     } catch (failure) {
       if (current()) {
         setError(failure instanceof Error ? failure.message : "Sarvam audio could not play. Try again.");
         void stop();
       }
     }
+    return false;
   }, [release, config?.token, stop, unlockAudio]);
 
   useEffect(() => {
     const fresh = messages.filter(message => !seen.current.has(message.id) && message.author === "Orvyn");
     seen.current = new Set(messages.map(message => message.id));
     const latest = fresh.at(-1);
-    if (latest && readReplies && outputSupported && !document.hidden) void speak(latest.id, latest.text);
-  }, [messages, readReplies, outputSupported, speak]);
+    if (latest && readReplies && !live && outputSupported && !document.hidden) void speak(latest.id, latest.text);
+  }, [messages, readReplies, live, outputSupported, speak]);
 
   useEffect(() => {
     mounted.current = true;
@@ -312,5 +313,5 @@ export function useVoice(config: Config | null, messages: Message[], onTranscrip
   }
 
   return { listening: phase !== "idle", phase, secondsLeft, hearingSpeech, interim, speakingId, error, inputSupported, outputSupported, readReplies,
-    startListening, stop, speak, toggleReadReplies, clearError: () => setError("") };
+    startListening, stop, speak, unlockAudio, toggleReadReplies, clearError: () => setError("") };
 }

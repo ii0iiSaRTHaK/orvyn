@@ -7,6 +7,7 @@ import { useGSAP } from "@gsap/react";
 import { gsap } from "gsap";
 import studioPhoto from "@/assets/studio.jpg";
 import { SupportWorkspace } from "@/components/ui/support-workspace";
+import { CaseWorkspace } from "@/components/ui/case-workspace";
 import { PlaybookIcon, PlaybookLibrary, SessionActivity } from "@/components/ui/workspace-views";
 import { useSupportSession } from "@/hooks/use-support-session";
 import { useReducedMotion, useSlidingSelection } from "@/hooks/use-sliding-selection";
@@ -47,6 +48,26 @@ function savedTheme(): Theme {
 
 function Dock({ active, select }: { active: View; select: (view: View) => void }) {
   const { track, marker } = useSlidingSelection<HTMLElement>(active, '[aria-current="page"]');
+  const [direction, setDirection] = useState<"up" | "down">("up");
+
+  useEffect(() => {
+    const positions = new WeakMap<EventTarget, number>();
+    let frame = 0;
+    function scroll(event: Event) {
+      const target = event.target;
+      if (!target || (target !== document && !(target instanceof HTMLElement && target.classList.contains("gd-stage-scroll")))) return;
+      const element = target === document ? document.scrollingElement : target as HTMLElement;
+      if (!element) return;
+      const position = Math.max(0, element.scrollTop);
+      const previous = positions.get(target) ?? 0;
+      if (Math.abs(position - previous) < 6 && position !== 0) return;
+      positions.set(target, position);
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => setDirection(position === 0 || position < previous ? "up" : "down"));
+    }
+    document.addEventListener("scroll", scroll, true);
+    return () => { document.removeEventListener("scroll", scroll, true); cancelAnimationFrame(frame); };
+  }, []);
 
   function choose(event: MouseEvent<HTMLAnchorElement>, view: View) {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -54,7 +75,7 @@ function Dock({ active, select }: { active: View; select: (view: View) => void }
     select(view);
   }
 
-  return <nav ref={track} className="gd-dock gd-dock-bottom" aria-label="Workspace views">
+  return <nav ref={track} className="gd-dock gd-dock-bottom" data-scroll-direction={direction} aria-label="Workspace views">
     <span ref={marker} className="gd-selection-marker gd-dock-indicator" aria-hidden="true" />
     {views.map(({ id, label, icon: Icon }) => <a href={`#${id}`} key={id}
       aria-current={id === active ? "page" : undefined} onClick={event => choose(event, id)}>
@@ -267,13 +288,14 @@ export default function GlassyDashboard() {
               </div>}
               {config && <>
                 <div hidden={view !== "support"} data-active-view={view === "support" ? "" : undefined}>
-                  <SupportWorkspace key={session.id} controller={controller} />
+                  <SupportWorkspace key={session.id} controller={controller} active={view === "support"} />
                 </div>
                 <div hidden={view !== "playbooks"} data-active-view={view === "playbooks" ? "" : undefined}>
                   <PlaybookLibrary playbooks={config.playbooks} locked={locked} open={loadPlaybook} />
                 </div>
                 <div hidden={view !== "activity"} data-active-view={view === "activity" ? "" : undefined}>
                   <SessionActivity entries={session.activity} pending={!!session.approval} review={() => selectView("support")} />
+                  <CaseWorkspace key={session.id} controller={controller} resume={() => selectView("support")} />
                 </div>
               </>}
             </div>

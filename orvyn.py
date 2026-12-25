@@ -334,6 +334,11 @@ class Handler(BaseHTTPRequestHandler):
             from speech import synthesize
             return synthesize(body)
         if self.path == "/api/diagnose":
+            if "observation" in body:
+                if not self.server.windows:
+                    raise ValueError("Connect a Windows PC to inspect device observations.")
+                from pc_observations import observe
+                return observe(body["observation"], body.get("target", ""))
             text = body.get("text", "")
             if not isinstance(text, str) or len(text) > 600:
                 raise ValueError("Describe the issue in up to 600 characters.")

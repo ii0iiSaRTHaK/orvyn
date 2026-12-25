@@ -15,7 +15,7 @@ FRONTEND = ROOT / "frontend"
 HOSTED = ROOT / "hosted"
 SHARED = ("llm.py", "speech.py", "control_contract.py", "control_planner.py", "playbooks.json")
 COMPANION = (
-    *SHARED, "orvyn.py", "control_runner.py", "desktop.py", "windows_input.py",
+    *SHARED, "orvyn.py", "control_runner.py", "desktop.py", "windows_input.py", "pc_observations.py",
     "control-requirements.txt", "Connect Orvyn.cmd", "Launch Orvyn.cmd", "Setup Orvyn Control.cmd",
     "FRONTEND-NOTICES.txt", "NOTICE-ORVYN.txt", "README.md",
 )
