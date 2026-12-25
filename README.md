@@ -101,6 +101,8 @@ The endpoint has input limits, timeouts, same-origin browser checks, and best-ef
 
 ## Deploy the hosted workspace
 
+For optional Gemini supervised tuning and deployment to the existing hosted workspace, see [the tuning guide](tuning/README.md). The default Gemini integration remains available without a tuned endpoint.
+
 For a Git-based Vercel deployment, set the project's Root Directory to `hosted`. This directory includes the prebuilt website, Python API functions, and Windows companion download. Set your provider key in the Vercel project's environment variables as described above.
 
 ## Copyright and third-party notices

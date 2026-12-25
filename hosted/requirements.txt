@@ -1,1 +1,1 @@
-# Uses Python standard library only.
+google-auth[requests]>=2.29,<3

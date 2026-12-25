@@ -62,7 +62,8 @@ def plan_control(body):
     inputs = model_input({"messages": [{"role": "user", "content": "Current PC support task"}], "image": image})
     inputs[0]["content"][0]["text"] = text
 
-    result = generate(inputs, INSTRUCTIONS, RESULT_SCHEMA)
+    # The bundled tuning dataset covers Guide Mode, not screenshot planning.
+    result = generate(inputs, INSTRUCTIONS, RESULT_SCHEMA, use_vertex=False)
     if result is None:
         return {"state": "question", "message": "Could you clarify what you want done on this PC?", "action": None}
     if not isinstance(result, dict):
@@ -83,4 +84,8 @@ def plan_control(body):
 
 class ControlHandler(ChatHandler):
     process = staticmethod(plan_control)
+
+    def do_GET(self):
+        from llm import configuration
+        self.reply(200, configuration(use_vertex=False))
     rate_limit = 30

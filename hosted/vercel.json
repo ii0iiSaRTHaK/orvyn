@@ -26,6 +26,5 @@
     }
   },
   "outputDirectory": "public",
-  "buildCommand": "",
-  "installCommand": ""
+  "buildCommand": ""
 }
